@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CrisisSense</title>
+<style>
+  body { font-family: sans-serif; max-width: 700px; margin: 0 auto; padding: 16px; background: #f4f6f8; }
+  .note { background: #fff3cd; padding: 10px; border-radius: 6px; font-size: 14px; }
+  textarea { width: 100%; height: 90px; margin-top: 12px; padding: 8px; font-size: 16px; box-sizing: border-box; }
+  button { padding: 10px 16px; font-size: 16px; margin-top: 8px; margin-right: 6px; cursor: pointer; }
+  .card { background: white; border-left: 8px solid gray; padding: 12px; margin-top: 12px; border-radius: 6px; }
+  .Critical { border-color: #d32f2f; } .High { border-color: #f57c00; }
+  .Medium { border-color: #fbc02d; } .Low { border-color: #388e3c; }
+  .verify { color: #b71c1c; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>CrisisSense</h1>
+<div class="note">⚠️ This is a decision-support prototype, not a real emergency service.</div>
+
+<textarea id="msg" placeholder="Paste a citizen message here..."></textarea>
+<button onclick="send()">Analyze</button>
+<div id="queue"></div>
+
+<script>
+const rank = { Critical: 0, High: 1, Medium: 2, Low: 3 };
+let items = [];
+
+async function send() {
+  const message = document.getElementById("msg").value;
+  if (!message.trim()) return;
+  const res = await fetch("/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message })
+  });
+  items.push(await res.json());
+  items.sort((a, b) => rank[a.urgency] - rank[b.urgency]);
+  document.getElementById("msg").value = "";
+  render();
+}
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+function render() {
+  const q = document.getElementById("queue");
+  q.innerHTML = "";
+  items.forEach((it, i) => {
+    const card = el("div", "", "card " + it.urgency);
+    card.appendChild(el("h3", it.urgency));
+    card.appendChild(el("p", "Message: " + it.original));
+    card.appendChild(el("p", "Location: " + (it.location ?? "Unknown")));
+    card.appendChild(el("p", "People: " + (it.people_count ?? "Unknown") + " | Injuries: " + it.injuries));
+    card.appendChild(el("p", "Needs: " + (it.resources_needed || []).join(", ")));
+    card.appendChild(el("p", "Reason: " + it.reason));
+    card.appendChild(el("p", "Confidence: " + it.confidence));
+    if (it.needs_verification) {
+      card.appendChild(el("p", "⚠ Needs human verification", "verify"));
+      ["Confirm", "Edit", "Reject"].forEach((t, k) => {
+        const b = el("button", t);
+        b.onclick = () => {
+          if (k === 2) { items.splice(i, 1); render(); }
+          else { alert(t + " (coming soon)"); }
+        };
+        card.appendChild(b);
+      });
+    }
+    q.appendChild(card);
+  });
+}
+</script>
+</body>
+</html>
