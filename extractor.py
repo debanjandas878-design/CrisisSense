@@ -1,4 +1,5 @@
 import os
+import time
 import re
 import json
 from dotenv import load_dotenv
@@ -110,18 +111,23 @@ def validate(data):
 def extract(message):
     safe_message = mask_pii(message)
     injection = looks_like_injection(message)
-    try:
-        response = client.models.generate_content(
-            model=MODEL,
-            contents=f"<message>\n{safe_message}\n</message>",
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
-                response_mime_type="application/json",
-                temperature=0,
-            ),
-        )
-        data = validate(json.loads(response.text))
-    except Exception:
+    data = None
+    for attempt in range(3):
+        try:
+            response = client.models.generate_content(
+                model=MODEL,
+                contents=f"<message>\n{safe_message}\n</message>",
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_PROMPT,
+                    response_mime_type="application/json",
+                    temperature=0,
+                ),
+            )
+            data = validate(json.loads(response.text))
+            break
+        except Exception:
+            time.sleep(1.5 * (attempt + 1))
+    if data is None:
         data = fallback(safe_message)
     if data["confidence"] < 0.6 or data["location"] is None or injection:
         data["needs_verification"] = True
