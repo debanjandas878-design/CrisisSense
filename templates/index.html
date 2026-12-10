@@ -3,129 +3,274 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CrisisSense</title>
+<title>CrisisSense - AI Emergency Triage</title>
 <style>
-  body { font-family: sans-serif; max-width: 760px; margin: 0 auto; padding: 16px; background: #f4f6f8; color: #111; }
-  .note { background: #fff3cd; padding: 10px; border-radius: 6px; font-size: 14px; }
-  textarea { width: 100%; height: 110px; margin-top: 12px; padding: 8px; font-size: 16px; box-sizing: border-box; }
-  button { padding: 10px 16px; font-size: 16px; margin: 8px 6px 0 0; cursor: pointer; }
-  .card { background: white; border-left: 8px solid gray; padding: 12px; margin-top: 12px; border-radius: 6px; }
-  .Critical { border-color: #d32f2f; } .High { border-color: #f57c00; }
-  .Medium { border-color: #fbc02d; } .Low { border-color: #388e3c; }
+  :root {
+    --bg: #f0f4f8;
+    --card: #ffffff;
+    --text: #102a43;
+    --muted: #486581;
+    --primary: #1565c0;
+    --primary-hover: #0d47a1;
+    --border: #d9e2ec;
+  }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    max-width: 840px;
+    margin: 0 auto;
+    padding: 16px;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  h1 { margin: 0; font-size: 26px; color: #0b2545; }
+  .lang-group button {
+    padding: 6px 12px;
+    font-size: 13px;
+    border: 1px solid var(--border);
+    background: white;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .lang-group button.active {
+    background: var(--primary);
+    color: white;
+    border-color: var(--primary);
+  }
+  .note {
+    background: #fff3cd;
+    border-left: 4px solid #f59e0b;
+    padding: 10px 14px;
+    border-radius: 6px;
+    font-size: 14px;
+    margin-bottom: 12px;
+  }
+  .trust-panel {
+    background: #e6f4ea;
+    border: 1px solid #ceead6;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 13px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    color: #134e2a;
+  }
+  .trust-badge { font-weight: 600; }
+  .stats-bar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin: 14px 0;
+  }
+  .stat-box {
+    background: white;
+    padding: 10px;
+    border-radius: 8px;
+    text-align: center;
+    border-top: 4px solid gray;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  }
+  .stat-box span { display: block; font-size: 20px; font-weight: bold; }
+  .stat-box small { font-size: 12px; color: var(--muted); text-transform: uppercase; }
+  .stat-Critical { border-color: #d32f2f; }
+  .stat-High { border-color: #f57c00; }
+  .stat-Medium { border-color: #fbc02d; }
+  .stat-Low { border-color: #388e3c; }
+  textarea {
+    width: 100%;
+    height: 115px;
+    padding: 12px;
+    font-size: 15px;
+    box-sizing: border-box;
+    border: 1px solid #bcccdc;
+    border-radius: 8px;
+    resize: vertical;
+  }
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-top: 10px;
+  }
+  button.action-btn {
+    padding: 10px 16px;
+    font-size: 15px;
+    font-weight: 600;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  #go { background: var(--primary); color: white; }
+  #go:hover { background: var(--primary-hover); }
+  #go:disabled { opacity: 0.6; cursor: not-allowed; }
+  #sim { background: #1e293b; color: white; }
+  #sim:hover { background: #0f172a; }
+  #clr { background: #e2e8f0; color: #334155; }
+  #clr:hover { background: #cbd5e1; }
+  .card {
+    background: var(--card);
+    border-left: 8px solid gray;
+    padding: 14px 16px;
+    margin-top: 12px;
+    border-radius: 8px;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+  }
+  .card h3 { margin: 0 0 8px 0; font-size: 18px; }
+  .card p { margin: 5px 0; font-size: 14.5px; }
+  .Critical { border-color: #d32f2f; }
+  .High { border-color: #f57c00; }
+  .Medium { border-color: #fbc02d; }
+  .Low { border-color: #388e3c; }
   .verify { color: #b71c1c; font-weight: bold; }
   .ok { color: #2e7d32; font-weight: bold; }
-  .dup { color: #1565c0; font-size: 14px; }
-  .muted { color: #555; font-size: 14px; }
-  :focus-visible { outline: 3px solid #1565c0; outline-offset: 2px; }
+  .dup { color: #1565c0; font-size: 14px; font-weight: 600; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .card-actions button {
+    padding: 6px 12px;
+    font-size: 13px;
+    margin: 8px 6px 0 0;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    background: #f8fafc;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .card-actions button:hover { background: #e2e8f0; }
+  :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
   label.sr { position: absolute; left: -9999px; }
+  @media (max-width: 520px) {
+    .stats-bar { grid-template-columns: repeat(2, 1fr); }
+  }
 </style>
 </head>
 <body>
-<h1>CrisisSense</h1>
-<div class="note" role="note">⚠️ This is a decision-support prototype, not a real emergency service.</div>
+
+<header>
+  <h1 id="t-title">CrisisSense</h1>
+  <div class="lang-group" role="group" aria-label="Language selector">
+    <button id="lang-en" class="active" onclick="setLang('en')">English</button>
+    <button id="lang-bn" onclick="setLang('bn')">&#2476;&#2494;&#2434;&#2482;&#2494;</button>
+    <button id="lang-hi" onclick="setLang('hi')">&#2361;&#2367;&#2344;&#2381;&#2342;&#2368;</button>
+  </div>
+</header>
+
+<div id="t-note" class="note" role="note">This is a decision-support prototype, not a real emergency service.</div>
+
+<div class="trust-panel" aria-label="AI Trust and Safety Metrics">
+  <span class="trust-badge">PII Masking: Active</span>
+  <span class="trust-badge">Prompt Injection Guard: Active</span>
+  <span class="trust-badge" id="t-merged-stat">Merged Duplicates: 0</span>
+  <span class="trust-badge">Fallback Ready</span>
+</div>
 
 <label class="sr" for="msg">Citizen messages</label>
 <textarea id="msg" placeholder="Paste citizen messages here. One message per line (up to 15)."></textarea>
-<button id="go" onclick="send()">Analyze</button>
-<span id="status" class="muted" role="status" aria-live="polite"></span>
+
+<div class="btn-row">
+  <button id="go" class="action-btn" onclick="send()">Analyze</button>
+  <button id="sim" class="action-btn" onclick="simulateNight()">Simulate Night</button>
+  <button id="clr" class="action-btn" onclick="clearAll()">Clear</button>
+  <span id="status" class="muted" role="status" aria-live="polite"></span>
+</div>
+
+<div class="stats-bar" aria-label="Incident Summary">
+  <div class="stat-box stat-Critical"><span id="c-Critical">0</span><small id="l-Critical">Critical</small></div>
+  <div class="stat-box stat-High"><span id="c-High">0</span><small id="l-High">High</small></div>
+  <div class="stat-box stat-Medium"><span id="c-Medium">0</span><small id="l-Medium">Medium</small></div>
+  <div class="stat-box stat-Low"><span id="c-Low">0</span><small id="l-Low">Low</small></div>
+</div>
+
 <div id="queue" aria-live="polite"></div>
 
 <script>
 const rank = { Critical: 0, High: 1, Medium: 2, Low: 3 };
-let items = [];
+let items = new Array();
+let currentLang = "en";
 
-function sameIncident(a, b) {
-  // Merge only when BOTH have a location and the locations match.
-  if (!a.location || !b.location) return false;
-  return a.location.trim().toLowerCase() === b.location.trim().toLowerCase();
-}
-
-function addItem(it) {
-  it.status = "pending";
-  it.merged = 0;
-  const existing = items.find(x => sameIncident(x, it));
-  if (existing) {
-    existing.merged += 1;
-    if (rank[it.urgency] < rank[existing.urgency]) existing.urgency = it.urgency;
-    if (it.people_count && (!existing.people_count || it.people_count > existing.people_count)) {
-      existing.people_count = it.people_count;
-    }
-    return;
+const i18n = {
+  en: {
+    note: "This is a decision-support prototype, not a real emergency service.",
+    placeholder: "Paste citizen messages here. One message per line (up to 15).",
+    analyze: "Analyze",
+    simulate: "Simulate Night",
+    clear: "Clear",
+    analyzing: "Analyzing...",
+    err: "Something went wrong. Please try again.",
+    msg: "Message",
+    loc: "Location",
+    people: "People",
+    injuries: "Injuries",
+    needs: "Needs",
+    reason: "Reason",
+    conf: "Confidence",
+    unknown: "Unknown",
+    verify: "Needs human verification",
+    confirmed: "Confirmed by operator",
+    confirmBtn: "Confirm",
+    editBtn: "Edit",
+    rejectBtn: "Reject",
+    mergedStat: "Merged Duplicates: "
+  },
+  bn: {
+    note: "\u098F\u099F\u09BF \u098F\u0995\u099F\u09BF \u09B8\u09BF\u09A6\u09CD\u09A7\u09BE\u09A8\u09CD\u09A4 \u09B8\u09B9\u09BE\u09DF\u0995 \u09AA\u09CD\u09B0\u09CB\u099F\u09CB\u099F\u09BE\u0987\u09AA, \u09AA\u09CD\u09B0\u0995\u09C3\u09A4 \u099C\u09B0\u09C1\u09B0\u09BF \u09AA\u09B0\u09BF\u09B7\u09C7\u09AC\u09BE \u09A8\u09DF\u0964",
+    placeholder: "\u09A8\u09BE\u0997\u09B0\u09BF\u0995\u09A6\u09C7\u09B0 \u09AC\u09BE\u09B0\u09CD\u09A4\u09BE \u098F\u0996\u09BE\u09A8\u09C7 \u09AA\u09C7\u09B8\u09CD\u099F \u0995\u09B0\u09C1\u09A8 (\u09B8\u09B0\u09CD\u09AC\u09CB\u099A\u09CD\u099A \u09E7\u09EB\u099F\u09BF)\u0964",
+    analyze: "\u09AC\u09BF\u09B6\u09CD\u09B2\u09C7\u09B7\u09A3 \u0995\u09B0\u09C1\u09A8",
+    simulate: "Simulate Night",
+    clear: "\u09AE\u09C1\u099B\u09C1\u09A8",
+    analyzing: "\u09AC\u09BF\u09B6\u09CD\u09B2\u09C7\u09B7\u09A3 \u0995\u09B0\u09BE \u09B9\u099A\u09CD\u099B\u09C7...",
+    err: "\u0995\u09BF\u099B\u09C1 \u09AD\u09C1\u09B2 \u09B9\u09DF\u09C7\u099B\u09C7\u0964 \u0986\u09AC\u09BE\u09B0 \u099A\u09C7\u09B7\u09CD\u099F\u09BE \u0995\u09B0\u09C1\u09A8\u0964",
+    msg: "\u09AC\u09BE\u09B0\u09CD\u09A4\u09BE",
+    loc: "\u0985\u09AC\u09B8\u09CD\u09A5\u09BE\u09A8",
+    people: "\u09AE\u09BE\u09A8\u09C1\u09B7",
+    injuries: "\u0986\u09B9\u09A4",
+    needs: "\u09AA\u09CD\u09B0\u09DF\u09CB\u099C\u09A8",
+    reason: "\u0995\u09BE\u09B0\u09A3",
+    conf: "\u09A8\u09BF\u09B0\u09CD\u09AD\u09B0\u09AF\u09CB\u0997\u09CD\u09AF\u09A4\u09BE",
+    unknown: "\u0985\u099C\u09BE\u09A8\u09BE",
+    verify: "\u09AF\u09BE\u099A\u09BE\u0987\u0995\u09B0\u09A3 \u09AA\u09CD\u09B0\u09DF\u09CB\u099C\u09A8",
+    confirmed: "\u09A8\u09BF\u09B6\u09CD\u099A\u09BF\u09A4\u0995\u09C3\u09A4",
+    confirmBtn: "\u09A8\u09BF\u09B6\u09CD\u099A\u09BF\u09A4 \u0995\u09B0\u09C1\u09A8",
+    editBtn: "\u09B8\u09AE\u09CD\u09AA\u09BE\u09A6\u09A8\u09BE",
+    rejectBtn: "\u09AC\u09BE\u09A4\u09BF\u09B2",
+    mergedStat: "Merged Duplicates: "
+  },
+  hi: {
+    note: "\u092F\u0939 \u090F\u0915 \u0928\u093F\u0930\u094D\u0923\u092F-\u0938\u0939\u093E\u092F\u0915 \u092A\u094D\u0930\u094B\u091F\u094B\u091F\u093E\u0907\u092A \u0939\u0948, \u0935\u093E\u0938\u094D\u0924\u0935\u093F\u0915 \u0906\u092A\u093E\u0924\u0915\u093E\u0932\u0940\u0928 \u0938\u0947\u0935\u093E \u0928\u0939\u0940\u0902 \u0939\u0948\u0964",
+    placeholder: "\u0928\u093E\u0917\u0930\u093F\u0915 \u0938\u0902\u0926\u0947\u0936 \u092F\u0939\u093E\u0902 \u092A\u0947\u0938\u094D\u091F \u0915\u0930\u0947\u0902 (\u0905\u0927\u093F\u0915\u0924\u092E 15)\u0964",
+    analyze: "\u0935\u093F\u0936\u094D\u0932\u0947\u0937\u0923 \u0915\u0930\u0947\u0902",
+    simulate: "Simulate Night",
+    clear: "\u0938\u093E\u092B\u093C \u0915\u0930\u0947\u0902",
+    analyzing: "\u0935\u093F\u0936\u094D\u0932\u0947\u0937\u0923 \u0939\u094B \u0930\u0939\u093E \u0939\u0948...",
+    err: "\u0915\u0941\u091B \u0917\u0932\u0924 \u0939\u094B \u0917\u092F\u093E\u0964 \u092A\u0941\u0928\u0903 \u092A\u094D\u0930\u092F\u093E\u0938 \u0915\u0930\u0947\u0902\u0964",
+    msg: "\u0938\u0902\u0926\u0947\u0936",
+    loc: "\u0938\u094D\u0925\u093E\u0928",
+    people: "\u0932\u094B\u0917",
+    injuries: "\u091A\u094B\u091F\u0947\u0902",
+    needs: "\u0906\u0935\u0936\u094D\u092F\u0915\u0924\u093E\u090F\u0901",
+    reason: "\u0915\u093E\u0930\u0923",
+    conf: "\u0935\u093F\u0936\u094D\u0935\u093E\u0938",
+    unknown: "\u0905\u091C\u094D\u091E\u093E\u0924",
+    verify: "\u092E\u093E\u0928\u0935\u0940\u092F \u0938\u0924\u094D\u092F\u093E\u092A\u0928 \u0906\u0935\u0936\u094D\u092F\u0915",
+    confirmed: "\u0911\u092A\u0930\u0947\u091F\u0930 \u0926\u094D\u0935\u093E\u0930\u093E \u092A\u0941\u0937\u094D\u091F",
+    confirmBtn: "\u092A\u0941\u0937\u094D\u091F \u0915\u0930\u0947\u0902",
+    editBtn: "\u0938\u0902\u092A\u093E\u0926\u093F\u0924 \u0915\u0930\u0947\u0902",
+    rejectBtn: "\u0905\u0938\u094D\u0935\u0940\u0915\u093E\u0930 \u0915\u0930\u0947\u0902",
+    mergedStat: "\u092E\u093F\u0932\u093E\u090F \u0917\u090F \u0921\u0941\u092A\u094D\u0932\u093F\u0915\u0947\u091F: "
   }
-  items.push(it);
-}
-
-async function send() {
-  const message = document.getElementById("msg").value;
-  if (!message.trim()) return;
-  const btn = document.getElementById("go");
-  const st = document.getElementById("status");
-  btn.disabled = true; st.textContent = "Analyzing...";
-  try {
-    const res = await fetch("/analyze", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message })
-    });
-    const data = await res.json();
-    if (data.results) data.results.forEach(addItem);
-    items.sort((a, b) => rank[a.urgency] - rank[b.urgency]);
-    document.getElementById("msg").value = "";
-    st.textContent = "";
-  } catch (e) {
-    st.textContent = "Something went wrong. Please try again.";
-  }
-  btn.disabled = false;
-  render();
-}
-
-function el(tag, text, cls) {
-  const e = document.createElement(tag);
-  e.textContent = text;
-  if (cls) e.className = cls;
-  return e;
-}
-
-function editItem(it) {
-  const loc = prompt("Location (leave empty if unknown):", it.location || "");
-  if (loc === null) return;
-  it.location = loc.trim() ? loc.trim() : null;
-  const u = prompt("Urgency (Critical / High / Medium / Low):", it.urgency);
-  if (u && rank[u] !== undefined) it.urgency = u;
-  items.sort((a, b) => rank[a.urgency] - rank[b.urgency]);
-}
-
-function render() {
-  const q = document.getElementById("queue");
-  q.innerHTML = "";
-  items.forEach((it, i) => {
-    const card = el("div", "", "card " + it.urgency);
-    card.appendChild(el("h3", it.urgency));
-    card.appendChild(el("p", "Message: " + it.original));
-    card.appendChild(el("p", "Location: " + (it.location ?? "Unknown")));
-    card.appendChild(el("p", "People: " + (it.people_count ?? "Unknown") + " | Injuries: " + it.injuries));
-    card.appendChild(el("p", "Needs: " + ((it.resources_needed || []).join(", ") || "Unknown")));
-    card.appendChild(el("p", "Reason: " + it.reason));
-    card.appendChild(el("p", "Confidence: " + it.confidence));
-    if (it.merged > 0) card.appendChild(el("p", "Merged " + it.merged + " duplicate report(s) with the same location", "dup"));
-    if (it.status === "confirmed") {
-      card.appendChild(el("p", "✔ Confirmed by operator", "ok"));
-    } else if (it.needs_verification) {
-      card.appendChild(el("p", "⚠ Needs human verification", "verify"));
-      const actions = [
-        ["Confirm", () => { it.status = "confirmed"; it.needs_verification = false; }],
-        ["Edit", () => { editItem(it); }],
-        ["Reject", () => { items.splice(i, 1); }],
-      ];
-      actions.forEach(([label, fn]) => {
-        const b = el("button", label);
-        b.onclick = () => { fn(); render(); };
-        card.appendChild(b);
-      });
-    }
-    q.appendChild(card);
-  });
-}
+};
 </script>
 </body>
 </html>
