@@ -1,7 +1,10 @@
+"""Extraction layer: PII masking, injection check, Gemini call, validation, fallback."""
 import os
-import time
 import re
 import json
+import time
+import hashlib
+from concurrent.futures import ThreadPoolExecutor
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -9,6 +12,9 @@ from google.genai import types
 load_dotenv()
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 MODEL = "gemini-3.5-flash-lite"
+MAX_RETRIES = 3
+CACHE_LIMIT = 500
+_cache = {}
 
 SYSTEM_PROMPT = """You are an emergency message analyzer for a disaster control room.
 Messages may be in Hindi, romanized Bengali, English, or mixed, with typos and emoji.
@@ -55,16 +61,17 @@ def mask_pii(text):
         return digits[-10:][:2] + "XXXXXX" + digits[-2:]
     text = EMAIL_RE.sub("[email hidden]", text)
     text = AADHAAR_RE.sub("[id hidden]", text)
-    text = PHONE_RE.sub(mask_phone, text)
-    return text
+    return PHONE_RE.sub(mask_phone, text)
 
 
 def looks_like_injection(text):
+    """Return True if the text contains common prompt-injection phrases."""
     t = text.lower()
     return any(re.search(p, t) for p in INJECTION_PATTERNS)
 
 
 def fallback(message):
+    """Rule-based result used when the AI is unavailable."""
     text = message.lower()
     critical = ["dubchi", "dub", "drowning", "bachao", "বাঁচাও", "ডুবে", "बचाओ", "mar"]
     urgency = "Critical" if any(w in text for w in critical) else "Medium"
@@ -82,7 +89,7 @@ def fallback(message):
 
 
 def validate(data):
-    """Make sure the AI output has the right shape. Unknown stays unknown."""
+    """Normalise AI output. Unknown stays unknown, nothing is invented."""
     if not isinstance(data, dict):
         raise ValueError("not an object")
     if data.get("urgency") not in VALID_URGENCY:
@@ -108,11 +115,9 @@ def validate(data):
     return data
 
 
-def extract(message):
-    safe_message = mask_pii(message)
-    injection = looks_like_injection(message)
-    data = None
-    for attempt in range(3):
+def call_gemini(safe_message):
+    """Call Gemini with retries. Return validated data or None on failure."""
+    for attempt in range(MAX_RETRIES):
         try:
             response = client.models.generate_content(
                 model=MODEL,
@@ -123,15 +128,38 @@ def extract(message):
                     temperature=0,
                 ),
             )
-            data = validate(json.loads(response.text))
-            break
+            return validate(json.loads(response.text))
         except Exception:
             time.sleep(1.5 * (attempt + 1))
-    if data is None:
-        data = fallback(safe_message)
+    return None
+
+
+def extract(message):
+    """Analyse one citizen message and return a result dict."""
+    safe_message = mask_pii(message)
+    injection = looks_like_injection(message)
+    key = hashlib.sha256(safe_message.encode()).hexdigest()
+
+    base = _cache.get(key)
+    if base is None:
+        base = call_gemini(safe_message)
+        if base is not None:
+            if len(_cache) >= CACHE_LIMIT:
+                _cache.clear()
+            _cache[key] = base
+    data = dict(base) if base is not None else fallback(safe_message)
+
     if data["confidence"] < 0.6 or data["location"] is None or injection:
         data["needs_verification"] = True
     if injection:
         data["reason"] += " [Flagged: possible prompt injection]"
     data["original"] = safe_message
     return data
+
+
+def extract_many(messages):
+    """Analyse several messages in parallel, keeping the original order."""
+    if len(messages) == 1:
+        return [extract(messages[0])]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        return list(pool.map(extract, messages))
