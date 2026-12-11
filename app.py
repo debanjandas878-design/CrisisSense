@@ -1,35 +1,78 @@
-import re
-from flask import Flask, request, jsonify, render_template
-from extractor import extract
+"""Flask web application and API endpoints for CrisisSense disaster triage."""
+import time
+from collections import defaultdict
+from typing import Any
+from flask import Flask, Response, jsonify, render_template, request
+from extractor import extract_many
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024  # Limit payload size to 16KB
+
 MAX_BULK = 15
+RATE_LIMIT_WINDOW = 60  # seconds
+RATE_LIMIT_MAX_REQ = 30  # max requests per IP per minute
+_request_log: dict[str, list[float]] = defaultdict(list)
+
+
+def is_rate_limited(client_ip: str) -> bool:
+    """Enforce simple in-memory sliding-window rate limiting per IP."""
+    now = time.time()
+    timestamps = [t for t in _request_log[client_ip] if now - t < RATE_LIMIT_WINDOW]
+    _request_log[client_ip] = timestamps
+    if len(timestamps) >= RATE_LIMIT_MAX_REQ:
+        return True
+    _request_log[client_ip].append(now)
+    return False
 
 
 @app.after_request
-def security_headers(resp):
+def security_headers(resp: Response) -> Response:
+    """Attach strict HTTP security headers to all outgoing responses."""
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    resp.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:;"
+    )
     return resp
 
 
 @app.route("/")
-def home():
+def home() -> str:
+    """Render the main disaster control room dashboard."""
     return render_template("index.html")
 
 
 @app.route("/analyze", methods=["POST"])
-def analyze():
-    body = request.get_json(silent=True) or {}
-    raw = str(body.get("message", ""))[:3000]
-    lines = [l.strip()[:1000] for l in raw.splitlines() if l.strip()][:MAX_BULK]
+def analyze() -> tuple[Response, int] | Response:
+    """Validate incoming citizen messages and run parallel AI triage."""
+    client_ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown")
+    if is_rate_limited(client_ip):
+        return jsonify({"error": "Too many requests. Please wait a minute."}), 429
+
+    if not request.is_json:
+        return jsonify({"error": "Content-Type must be application/json"}), 415
+
+    body: dict[str, Any] = request.get_json(silent=True) or {}
+    raw_input = body.get("message", "")
+    if not isinstance(raw_input, str):
+        return jsonify({"error": "Message must be a string"}), 400
+
+    raw = raw_input[:5000]
+    lines = [line.strip()[:1000] for line in raw.splitlines() if line.strip()][:MAX_BULK]
     if not lines:
-        return jsonify({"error": "empty message"}), 400
-    return jsonify({"results": [extract(l) for l in lines]})
+        return jsonify({"error": "Empty message provided"}), 400
+
+    results = extract_many(lines)
+    return jsonify({"results": results})
 
 
 @app.route("/health")
-def health():
+def health() -> Response:
+    """Health check endpoint for deployment monitoring."""
     return jsonify({"status": "ok"})
 
 
