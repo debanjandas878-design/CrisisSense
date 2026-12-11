@@ -1,4 +1,4 @@
-"""Extraction layer: PII masking, injection guard, LRU caching, and single-call batch Gemini triage."""
+"""Extraction layer: PII masking, injection guard, LRU caching, batch Gemini triage, and smart fallback."""
 import hashlib
 import json
 import logging
@@ -24,6 +24,14 @@ MAX_RETRIES = 2
 CACHE_LIMIT = 500
 _cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _cache_lock = Lock()
+
+_stats = {
+    "total_processed": 0,
+    "cache_hits": 0,
+    "ai_calls": 0,
+    "fallback_used": 0,
+    "injections_blocked": 0,
+}
 
 BATCH_SYSTEM_PROMPT = """You are an emergency message analyzer for a disaster control room.
 You will receive a JSON array of citizen messages wrapped in <messages> tags.
@@ -63,6 +71,21 @@ PHONE_RE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 AADHAAR_RE = re.compile(r"(?<!\d)\d{4}\s?\d{4}\s?\d{4}(?!\d)")
 
+KNOWN_LOCATIONS = [
+    "Howrah station", "Howrah", "Salt Lake Sector 5", "Salt Lake",
+    "Haldia township", "Haldia", "Sealdah flyover", "Sealdah",
+    "Digha", "Kolkata", "Dum Dum", "Barasat", "Kharagpur", "Contai",
+]
+
+RESOURCE_RULES = {
+    "rescue boat": ("nouka", "boat", "bonna", "flood", "pani", "drowning", "dub"),
+    "ambulance": ("ambulance", "injured", "injury", "ahoto", "hospital", "medical"),
+    "fire brigade": ("fire", "agun", "smoke", "burn", "cylinder"),
+    "drinking water": ("water", "jol", "pani", "trishna"),
+    "food packets": ("food", "khabar", "baby food", "ration", "hunger"),
+    "electric repair team": ("electric", "wire", "current", "shock", "transformer"),
+}
+
 
 def mask_pii(text: str) -> str:
     """Redact phone numbers, email addresses, and Aadhaar-like identifiers."""
@@ -81,19 +104,42 @@ def looks_like_injection(text: str) -> bool:
 
 
 def fallback(message: str) -> dict[str, Any]:
-    """Provide deterministic rule-based triage when AI service is unreachable."""
+    """Smart deterministic fallback extracting urgency, location, people, and resources without AI."""
     text = message.lower()
-    critical_keywords = ("dubchi", "dub", "drowning", "bachao", "বাঁচাও", "ডুবে", "बचाओ", "mar", "fire", "agun")
-    urgency = "Critical" if any(word in text for word in critical_keywords) else "Medium"
+    critical_kw = ("dubchi", "dub", "drowning", "bachao", "বাঁচাও", "ডুবে", "बचाओ", "mar", "fire", "agun", "trapped", "aatke")
+    high_kw = ("urgent", "injured", "ambulance", "electric", "wire", "bonna", "flood", "nouka", "boat")
+
+    if any(w in text for w in critical_kw):
+        urgency = "Critical"
+    elif any(w in text for w in high_kw):
+        urgency = "High"
+    else:
+        urgency = "Medium"
+
+    detected_loc = None
+    for loc in KNOWN_LOCATIONS:
+        if loc.lower() in text:
+            detected_loc = loc
+            break
+
+    resources = [
+        res_name for res_name, keywords in RESOURCE_RULES.items()
+        if any(kw in text for kw in keywords)
+    ]
+
+    people_match = re.search(r"\b(\d{1,3})\s*(?:people|person|jon|lok|families|family)\b", text)
+    people_count = int(people_match.group(1)) if people_match else None
+    injuries = "yes" if any(w in text for w in ("injured", "injury", "ahoto", "bleeding")) else "unknown"
+
     return {
-        "language": "unknown",
-        "location": None,
-        "people_count": None,
-        "injuries": "unknown",
-        "resources_needed": [],
+        "language": "mixed/local",
+        "location": detected_loc,
+        "people_count": people_count,
+        "injuries": injuries,
+        "resources_needed": resources,
         "urgency": urgency,
-        "confidence": 0.3,
-        "reason": "AI unavailable. Rule-based fallback used.",
+        "confidence": 0.45 if detected_loc else 0.3,
+        "reason": "Rule-based smart fallback extracted key signals.",
         "needs_verification": True,
     }
 
@@ -185,13 +231,35 @@ def _set_cached(key: str, value: dict[str, Any]) -> None:
 
 def _finalize_item(base: dict[str, Any] | None, safe_message: str, injection: bool) -> dict[str, Any]:
     """Apply post-processing verification rules and attach masked original text."""
-    data = dict(base) if base is not None else fallback(safe_message)
+    if base is not None:
+        data = dict(base)
+    else:
+        _stats["fallback_used"] += 1
+        data = fallback(safe_message)
+
     if data["confidence"] < 0.6 or data["location"] is None or injection:
         data["needs_verification"] = True
-    if injection and "possible prompt injection" not in data["reason"].lower():
-        data["reason"] += " [Flagged: possible prompt injection]"
+    if injection:
+        _stats["injections_blocked"] += 1
+        if "possible prompt injection" not in data["reason"].lower():
+            data["reason"] += " [Flagged: possible prompt injection]"
     data["original"] = safe_message
     return data
+
+
+def get_metrics() -> dict[str, Any]:
+    """Return operational telemetry and cache efficiency metrics."""
+    total = _stats["total_processed"]
+    hit_rate = round((_stats["cache_hits"] / total) * 100, 1) if total > 0 else 0.0
+    return {
+        "total_processed": total,
+        "cache_hits": _stats["cache_hits"],
+        "cache_hit_rate_percent": hit_rate,
+        "cache_size": len(_cache),
+        "ai_batch_calls": _stats["ai_calls"],
+        "fallback_used": _stats["fallback_used"],
+        "injections_flagged": _stats["injections_blocked"],
+    }
 
 
 def extract_many(messages: list[str]) -> list[dict[str, Any]]:
@@ -205,6 +273,7 @@ def extract_many(messages: list[str]) -> list[dict[str, Any]]:
     uncached_texts: list[str] = []
 
     for idx, raw_msg in enumerate(messages):
+        _stats["total_processed"] += 1
         safe_msg = mask_pii(raw_msg)
         injection = looks_like_injection(raw_msg)
         key = hashlib.sha256(safe_msg.encode("utf-8")).hexdigest()
@@ -212,12 +281,14 @@ def extract_many(messages: list[str]) -> list[dict[str, Any]]:
 
         cached = _get_cached(key)
         if cached is not None:
+            _stats["cache_hits"] += 1
             results[idx] = _finalize_item(cached, safe_msg, injection)
         else:
             uncached_indices.append(idx)
             uncached_texts.append(safe_msg)
 
     if uncached_texts:
+        _stats["ai_calls"] += 1
         batch_outputs = call_gemini_batch(uncached_texts)
         for offset, orig_idx in enumerate(uncached_indices):
             safe_msg, key, injection = prepared[orig_idx]
@@ -232,3 +303,4 @@ def extract_many(messages: list[str]) -> list[dict[str, Any]]:
 def extract(message: str) -> dict[str, Any]:
     """Analyze a single citizen distress message."""
     return extract_many([message])[0]
+

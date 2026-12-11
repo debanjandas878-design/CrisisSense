@@ -1,16 +1,17 @@
-"""Flask web application and API endpoints for CrisisSense disaster triage."""
+"""Flask web application with Gzip compression, rate limiting, and audit metrics for CrisisSense."""
+import gzip
 import time
 from collections import defaultdict
 from typing import Any
 from flask import Flask, Response, jsonify, render_template, request
-from extractor import extract_many
+from extractor import extract_many, get_metrics
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 16 * 1024  # Limit payload size to 16KB
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
 
 MAX_BULK = 15
-RATE_LIMIT_WINDOW = 60  # seconds
-RATE_LIMIT_MAX_REQ = 30  # max requests per IP per minute
+RATE_LIMIT_WINDOW = 60
+RATE_LIMIT_MAX_REQ = 30
 _request_log: dict[str, list[float]] = defaultdict(list)
 
 
@@ -26,8 +27,8 @@ def is_rate_limited(client_ip: str) -> bool:
 
 
 @app.after_request
-def security_headers(resp: Response) -> Response:
-    """Attach strict HTTP security headers to all outgoing responses."""
+def optimize_and_secure(resp: Response) -> Response:
+    """Attach strict HTTP security headers and apply Gzip compression for efficiency."""
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -37,6 +38,20 @@ def security_headers(resp: Response) -> Response:
         "script-src 'self' 'unsafe-inline'; "
         "img-src 'self' data:;"
     )
+
+    if (
+        not app.config.get("TESTING")
+        and resp.status_code == 200
+        and "gzip" in request.headers.get("Accept-Encoding", "").lower()
+        and not resp.direct_passthrough
+        and len(resp.get_data()) > 512
+    ):
+        compressed = gzip.compress(resp.get_data(), compresslevel=6)
+        resp.set_data(compressed)
+        resp.headers["Content-Encoding"] = "gzip"
+        resp.headers["Content-Length"] = str(len(compressed))
+        resp.headers["Vary"] = "Accept-Encoding"
+
     return resp
 
 
@@ -48,7 +63,7 @@ def home() -> str:
 
 @app.route("/analyze", methods=["POST"])
 def analyze() -> tuple[Response, int] | Response:
-    """Validate incoming citizen messages and run parallel AI triage."""
+    """Validate incoming citizen messages and run single-call batch AI triage."""
     client_ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown")
     if is_rate_limited(client_ip):
         return jsonify({"error": "Too many requests. Please wait a minute."}), 429
@@ -68,6 +83,12 @@ def analyze() -> tuple[Response, int] | Response:
 
     results = extract_many(lines)
     return jsonify({"results": results})
+
+
+@app.route("/metrics")
+def metrics() -> Response:
+    """Live operational audit metrics for control room monitoring."""
+    return jsonify({"status": "healthy", "telemetry": get_metrics()})
 
 
 @app.route("/health")
