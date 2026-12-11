@@ -12,7 +12,7 @@ from google.genai import types
 load_dotenv()
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 MODEL = "gemini-3.5-flash-lite"
-MAX_RETRIES = 3
+MAX_RETRIES = 2
 CACHE_LIMIT = 500
 _cache = {}
 
@@ -130,7 +130,7 @@ def call_gemini(safe_message):
             )
             return validate(json.loads(response.text))
         except Exception:
-            time.sleep(1.5 * (attempt + 1))
+            time.sleep(0.8 * (attempt + 1))
     return None
 
 
@@ -161,5 +161,5 @@ def extract_many(messages):
     """Analyse several messages in parallel, keeping the original order."""
     if len(messages) == 1:
         return [extract(messages[0])]
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         return list(pool.map(extract, messages))
