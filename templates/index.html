@@ -228,17 +228,6 @@
   box.value = box.value ? box.value.trim() + "\n" + text : text;
 }
 
-function setFilter(filter) {
-  activeFilter = filter;
-  document.querySelectorAll(".filter-bar button").forEach(function(b) { b.classList.remove("active"); });
-  if (filter === "ALL") document.getElementById("f-all").classList.add("active");
-  if (filter === "Critical") document.getElementById("f-crit").classList.add("active");
-  if (filter === "VERIFY") document.getElementById("f-ver").classList.add("active");
-  const backBtn = document.getElementById("f-back");
-  if (backBtn) backBtn.style.display = (filter === "ALL") ? "none" : "inline-block";
-  render();
-}
-
 const rank = { Critical: 0, High: 1, Medium: 2, Low: 3 };
 let items = new Array();
 let mergedCount = 0;
@@ -538,6 +527,16 @@ queue.appendChild(card);
 });
 }
 
+window.setFilter = function(filter) {
+  activeFilter = filter;
+  document.querySelectorAll(".filter-bar button").forEach(function(b) { b.classList.remove("active"); });
+  if (filter === "ALL") document.getElementById("f-all").classList.add("active");
+  if (filter === "Critical") document.getElementById("f-crit").classList.add("active");
+  if (filter === "VERIFY") document.getElementById("f-ver").classList.add("active");
+  const backBtn = document.getElementById("f-back");
+  if (backBtn) backBtn.style.display = (filter === "ALL") ? "none" : "inline-block";
+  render();
+};
 
 
 </script>
