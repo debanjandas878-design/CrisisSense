@@ -213,10 +213,10 @@
 </div>
 
 <div class="filter-bar" role="group" aria-label="Filter reports">
-  <button id="f-all" class="active" onclick="setFilter('ALL')">All Reports</button>
-  <button id="f-crit" onclick="setFilter('Critical')">Critical Only</button>
-  <button id="f-ver" onclick="setFilter('VERIFY')">Needs Verification</button>
-  <button id="f-back" style="display: none; background: #0f172a; color: white;" onclick="setFilter('ALL')">⬅ Back to All Reports</button>
+  <button id="f-all" class="active" onclick="window.setFilter('ALL')">All Reports</button>
+  <button id="f-crit" onclick="window.setFilter('Critical')">Critical Only</button>
+  <button id="f-ver" onclick="window.setFilter('VERIFY')">Needs Verification</button>
+  <button id="f-back" style="background: #0f172a; color: white;" onclick="window.setFilter('ALL')">⬅ Back to All Reports</button>
 </div>
 
 <div id="queue" aria-live="polite"></div>
